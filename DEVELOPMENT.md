@@ -1,54 +1,98 @@
-# Command Console - 开发者技术文档 (v1.6.3)
+# Command Console - 开发者技术文档 (v1.10.4)
 
 [English](#english) | [中文](#中文)
 
 ## 🏗️ 架构设计 (Architecture)
 
 本项目采用 **UI-Simulation 双层解耦架构**，以确保在多人游戏和专用服务器（Dedicated Server）环境下的绝对稳定性。
+两层运行在**各自独立的 Lua VM** 里 —— 不能互相读全局变量，只能通过引擎提供的 Action 通道通信。
 
 ### 1. UI 层 (`ui/main.lua`)
-- **职责**：本地输入拦截、身份标记、动作封装。
+
+- **职责**：本地输入拦截、脱敏、转发。**不执行任何管理逻辑。**
 - **关键技术**：
-    - Hook `UI.SendChatGlobal` 拦截所有文本输入。
-    - 使用 `Action.SendForLocalFaction` 将捕获到的内容同步给服务端。
-    - **禁止**在 UI 层直接执行管理逻辑，所有指令必须由服务器确认。
+    - Hook `UI.SendChatGlobal` 拦截所有文本输入（`ui/main.lua:53-54`）。
+    - 用 `Action.SendFromPlayer("CmdServerExec", { txt = …, is_command = true })`
+      把内容交给服务端（`ui/main.lua:61`）。
+    - **失败关闭的脱敏**：只有显式列进 `SAFE_ARGS_COMMANDS` 的命令才原样记录参数，
+      其余（含拼错的命令）一律隐藏参数 —— 拼错的很可能正是 `/register`。
+- ⚠️ **不要**在这里调 Simulation 专属 API，也不要假设引擎 API 一定存在（要 pcall / 判空）。
 
 ### 2. 逻辑层 (`data/main.lua`)
-- **职责**：指令解析、权限校验、服务端播报、心跳维护。
+
+- **职责**：指令解析、权限校验、服务端播报、心跳维护、数据持久化、机密脱敏。
 - **关键技术**：
-    - **OnTick 定时器**：使用 `MapMsg.OnTick` 配合本地变量实现 10s 循环。避免了 `Map.Delay` 被序列化进存档导致的多线程重影问题。
-    - **FactionAction 接收器**：注册 `CmdServerExec` 处理函数。这是跨越 UI 与仿真环境的唯一可靠通道。
-    - **私密回执**：使用 `Action.RunUI` 回调。该 API 确保执行结果仅发回给指令的发起玩家，且运行在正确的 UI 上下文中。
+    - **指令通道 `PlayerAction.CmdServerExec`**（`data/main.lua:1282`）：
+      `player_id` 由**引擎**提供，客户端无法冒充。
+      ⚠️ **不能**再注册一个同名的 `FactionAction.CmdServerExec` 做兼容 ——
+      旧实现就是从 `arg` 里读 id，等于让客户端自填身份（已在 v1.9.5 修掉）。
+    - **`MapMsg.OnTick` + 本地计数器**（`data/main.lua:1549`）：
+      每秒做一次在线状态扫描（`PRESENCE_CHECK_TICKS`），每 60 秒打印一次心跳
+      （`HEARTBEAT_TICKS`）。用计数器而不是 `Map.Delay`，避免被序列化进存档。
+    - **私密回执**：`Action.RunUI` → `Chat.Text`，只发给指令发起者本人。
+    - **广播日志**：`srv_print()` = `print()`，会被引擎镜像到**所有客户端**的调试控制台。
+      机密内容（密钥、账户导出）**永远不走**这条路径，走 `SECRET` 标记。
+    - **持久化**：一切写操作只通过 `Map.GetSave()` 返回的表（模组专属子表）。
+    - **不注册 `package:init()`**：云端实测过，模组在 `package:init()` 里抛一个错会让
+      存档加载失败、服务器直接退出。所以只用 OnTick，且把 OnTick 整体包进 `pcall`。
 
 ---
 
 ## 🛠️ 开发规范 (Standards)
 
-为了维持项目整洁，后续开发请遵循以下准则：
+### 1. 新增指令
 
-### 1. 指令注册
-所有新指令必须在 `data/main.lua` 的 `commands` 表中注册，格式如下：
+指令**不是**表驱动的 —— 没有 `commands` 表，也没有 `register_command()`。
+实际做法是在 `execute_command()` 里加分支：
+
 ```lua
-register_command("name", "description", function(args, p_id)
-    -- 逻辑代码
+if cmd == "mycommand" then
+    if not rank_at_least(p_id, "admin") then return "Access denied. Admin+ only." end
+    -- 逻辑
     return "反馈文本"
-end)
+end
 ```
 
-### 2. 性能考量
-- 游戏的 TPS (Ticks Per Second) 稳定在 **5**。
-- 逻辑层中的 `print` 会直接输出到专用服务器的后台控制台，这是监控玩家活动的唯一手段。
+同时必须同步更新：
+- `/help` 的分级展示（`data/main.lua` 里的 `cmd_help`）
+- `SAFE_ARGS_COMMANDS` / `SECRET_ARG_COMMANDS` 脱敏分类（**两层都要改**：`ui/main.lua` 与 `data/main.lua`）
+- `README.md` 的指令表
+- 回归测试 `tools/lua_stub/run_tests.lua`
 
-### 3. 环境识别
+### 2. 机密处理铁律
+
+- 任何密码 / 密钥 / 账户导出串**绝不能**出现在 `print()` 里（会被广播给所有客户端）。
+- 机密结果用 `return true, text, SECRET` 标记；调用方必须**接住第三个返回值**，
+  否则像 `run_autorun()` 那样会把机密原样打印出去（v1.10.4 修过这个 bug）。
+- 脱敏必须是**失败关闭**：认不出来就隐藏，而不是放行。
+
+### 3. 性能考量
+
+- 游戏的 TPS (Ticks Per Second) 稳定在 **5**。
+- `print()` 是监控玩家活动的唯一手段（服务端后台），但要记住它会同步到客户端。
+
+### 4. 环境识别
+
 - 永远不要在包加载阶段（Main Chunk）调用 `Map.Delay`。
-- 只有在 `package:init()` 之后，仿真环境才算完全就绪。
+- 模组**故意不注册** `package:init()`；需要初始化就放在 `ensure_init()` 里做成幂等的，
+  并在 OnTick 与指令入口都兜底调用。
+
+### 5. 存档与调试器上下文
+
+`Map.GetSave()` 在 **lrdb 调试器上下文**里可能返回**另一张表**。
+所以真实 tick 里必须用 `mark_save_ref(true)` **强制刷新**；
+console 侧只在 `_save_ref_confirmed` 为真时才认为写入可靠（否则会给出警告）。
 
 ---
 
 ## 📅 未来路线 (Roadmap)
-- [ ] **Rank 权限分级**：实现 Admin 和 SuperAdmin 的等级划分。
-- [ ] **持久化管理**：将管理员名单保存至 `Map.GetSave()`。
-- [ ] **指令扩展**：增加 `/kick`, `/speed`, `/weather` 等实用服务器工具。
+
+- [x] **Rank 权限分级**：`guest < player < admin < superadmin`（v1.9.5 完成）
+- [x] **持久化管理**：管理员名单保存至 `Map.GetSave()`（v1.9.5 完成）
+- [x] **指令扩展**：`/kick`、`/speed`、`/settings` 等（v1.9.5 完成）
+- [ ] 密码哈希加固（当前是 DJB2 32 位无盐，抗字典攻击弱）
+- [ ] 长输出分块（聊天框会截断 2048 字符，`/account export` 受影响）
 
 ---
+
 *遵循 [AI_RULES.md](AI_RULES.md) 进行协作维护。*

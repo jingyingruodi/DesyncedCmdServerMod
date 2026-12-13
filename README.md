@@ -1,4 +1,4 @@
-# Desynced Command Console (v1.9.4)
+# Desynced Command Console (v1.10.4)
 
 [English](#english) | [中文](#中文)
 
@@ -43,11 +43,16 @@ password-protected rank system with admin commands.
 | `/admin add\|remove\|list` | manage admins | superadmin |
 | `/account export\|import` | migrate accounts between saves | superadmin |
 | `/setupkey show\|regen` | manage the bootstrap key | superadmin |
-| `/playerinfo [id]` `/players` `/diag` | diagnostics | superadmin |
+| `/playerinfo [id]` `/players` `/diag` `/cmdline` | diagnostics | superadmin |
+| `/probe <tag>` | send a UI-layer probe and print every client's report | superadmin |
 
 Ranks: `guest < player < admin < superadmin`.
 
-Put the key in **GameSettings** (recommended — it is then never printed anywhere):
+The setup key is what turns the **first** account into a superadmin. It is **never
+printed**: `print()` from the Simulation layer is mirrored to every connected
+client's debug log, so there is no safe moment to print a secret.
+
+**Recommended — inject it through GameSettings** (verified on Linux/Wine, game 1.0.18485):
 
 ```
 DesyncedServer.exe save.desynced … -GameSettings="{ ..., 'CmdServerMod_setupkey': '<your-key>' }"
@@ -55,9 +60,19 @@ DesyncedServer.exe save.desynced … -GameSettings="{ ..., 'CmdServerMod_setupke
 
 then `/register <pw> <pw> <your-key>` in game.
 
-Or let the mod generate one; it is printed once to the server console.
-⚠️ That console line is mirrored to **every client's** debug log, so register the
-first superadmin immediately and then run `/setupkey regen`.
+> ⚠️ Custom GameSettings keys are not visible on every build/platform. Check the boot
+> log for `Setup key loaded from GameSettings (CmdServerMod_setupkey)`. If that line is
+> missing, the key did not reach the mod — use the console method below.
+
+**Fallback — set it from the operator console** (requires `ENABLE_LUA_DEBUGGER = true`
+in `data/main.lua` + the `-moddev` launch flag; the debugger binds 127.0.0.1 only):
+
+```
+tools/console.sh --setkey '<your-key>'
+```
+
+If you do neither, a random key is generated and stored in the save — but it is
+never printed, so the console method is then the only way to read it.
 
 > ⚠️ **`-SetupKey=<key>` on the command line does NOT work.** `Game.GetCommandLineArguments()`
 > is a UI-only API and throws when called from the Simulation layer (verified on a live
@@ -67,7 +82,10 @@ first superadmin immediately and then run `/setupkey regen`.
 ### Server launch flags
 
 - ✅ `-logsteam -moddev -log`
-- ❌ **Do not use `-NOSTEAM`** — on Wine/Proton it makes the server hang silently.
+- ✅ `-NOSTEAM` is required when a Steam client is running on the same machine: the
+  server's SteamWorks init fails and any client connecting then crashes the server
+  (ACCESS_VIOLATION, verified 2026-10-10). It works fine; it only keeps the server out
+  of the Steam server list.
 
 ### Log visibility (verified live, 2026-10-07)
 
@@ -141,8 +159,15 @@ DesyncedServer.exe save.desynced … -GameSettings="{ ... , 'CmdServerMod_setupk
 
 然后游戏内 `/register <密码> <密码> <你的密钥>`。
 
-不加参数时模组会随机生成一个并打印到服务端控制台一次 ——
-⚠️ 那一行会同步到**所有客户端**调试日志，请注册完第一个超管后立刻执行 `/setupkey regen`。
+不加参数时模组会随机生成一个并存进存档，但**永不打印**（`print` 会同步到所有客户端日志）。
+所以请务必用上面两种方式之一显式提供密钥；否则你没有任何途径读回它。
+
+**备用方案：用运维控制台设定**（需在 `data/main.lua` 里把 `ENABLE_LUA_DEBUGGER` 改为
+`true`，并带 `-moddev` 启动参数；调试器只绑 127.0.0.1）：
+
+```
+tools/console.sh --setkey '你的密钥'
+```
 
 > ⚠️ **命令行的 `-SetupKey=<密钥>` 是无效的**：`Game.GetCommandLineArguments()` 是
 > UI 层专属 API，在 Simulation 层调用会抛错（2026-10-07 真实专用服务器实测）。
@@ -152,7 +177,9 @@ DesyncedServer.exe save.desynced … -GameSettings="{ ... , 'CmdServerMod_setupk
 ### 服务器启动参数
 
 - ✅ `-logsteam -moddev -log`
-- ❌ **不要用 `-NOSTEAM`** —— 在 Wine/Proton 下会让服务器静默挂住（实测）。
+- ✅ 本机同时开着 Steam 客户端时**必须**用 `-NOSTEAM`：否则服务端 SteamWorks 初始化失败，
+  任何客户端连入都会让服务端 ACCESS_VIOLATION 崩溃（2026-10-10 实测）。
+  它本身工作正常，只是服务器不会出现在 Steam 服务器列表里。
 
 ### 日志可见性（2026-10-07 真实联机实测）
 

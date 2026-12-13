@@ -1,9 +1,9 @@
 -- ============================================================================
--- Desynced Command Console - 扩展开发指南 (v1.6.3)
+-- Desynced Command Console - 扩展开发指南 (v1.10.4)
 -- ============================================================================
 
 --[[
-本文件说明如何为 v1.6.3+ 架构的命令台模组添加新功能。
+本文件说明如何为 v1.10.4+ 架构的命令台模组添加新功能。
 
 【核心规则】：
 1. 所有逻辑必须在 data/main.lua (Simulation 环境) 中注册。
@@ -82,4 +82,4 @@ end)
    _G.CmdServerMod.execute_command(text, player_id)
 ]]
 
-print("[CmdServerMod] Extension Guide Updated to v1.6.3 Standard.")
+print("[CmdServerMod] Extension Guide Updated to v1.10.4 Standard.")

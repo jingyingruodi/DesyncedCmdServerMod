@@ -1,4 +1,4 @@
--- Desynced Command Console - Core Logic (v1.9.0)
+-- Desynced Command Console - Core Logic (v1.10.4)
 -- 职责：外置存储 + 随机密钥 + 自动登出 + 权限系统 + 密码脱敏 + 暂停兼容
 --
 -- v1.9.0 变更（每条都有代码级或游戏源码级证据，详见 notes/接手现状与发现.md）：
@@ -16,7 +16,7 @@
 
 local package = ...
 _G.CmdServerMod = _G.CmdServerMod or {}
-local version = "1.10.3"
+local version = "1.10.4"
 local tick_counter = 0
 
 ---------------------------------------------------------------------------
@@ -130,8 +130,14 @@ local CONSOLE_NAME = "__console__"
 
 -- 供控制台判断「存档引用是否来自真实上下文」
 local function save_ref_ready() return type(_save_ref) == "table" end
-local function mark_save_ref()
-    if type(_save_ref) ~= "table" then
+-- ★ 存档引用缓存。
+--   注意：从 lrdb 调试器上下文调用 Map.GetSave() 可能拿到**另一张表**，
+--   若把它缓存下来，之后所有读写都会落到错误的表上（2026-12-12 发布前审查发现）。
+--   因此：
+--     * 真实 tick 里调用时必须 force=true，**强制刷新**成真实上下文那张表；
+--     * 刷新成功后置 _save_ref_confirmed，console 侧据此判断能否安全写。
+local function mark_save_ref(force)
+    if force or type(_save_ref) ~= "table" then
         local ok, v = pcall(Map.GetSave)
         if ok and type(v) == "table" then _save_ref = v end
     end
@@ -821,6 +827,10 @@ local function list_settings(title, tbl, allow, max_lines)
 end
 
 local function cmd_settings(p_id, parts)
+    -- ★ 查看模式也必须校验权限：原实现只在「修改模式」校验，
+    --   导致 guest 也能列出全部地图设置（含 seed / elevation_params_* 等世界生成参数）。
+    --   README 与 /help 都标注为 admin，这里统一成 admin。
+    if not rank_at_least(p_id, "admin") then return "Access denied. Admin+ only." end
     if #parts < 2 then
         -- 查看模式：**列出全部键**（只读安全），带 * 的才是可改的。
         -- 原实现只列 4 个地图键 + 3 个会话键，管理员看不到全貌。
@@ -1233,7 +1243,7 @@ end
 --
 -- 教训（2026-10-07 真实服务器上发生）：原来的实现用**精确命令名**匹配来脱敏，
 -- 玩家把 /register 打成 /rgister，于是参数完全没被处理：
---     [COMMAND] <镜影若滴>(P1): /rgister 223345lp 223345lp b8Vd8YpfT4ZR
+--     [COMMAND] <玩家>(P1): /rgister <明文密码已脱敏> <明文密码已脱敏> <setup key 已脱敏>
 -- 明文密码就这样进了服务端控制台，并被 print 同步到所有在线客户端的调试日志。
 -- 靠枚举「要脱敏的命令名」是防不住的 —— 打错一个字就漏。
 --
@@ -1294,7 +1304,8 @@ function PlayerAction.CmdServerExec(player_id, faction, arg)
 
     if arg.is_command and _G.CmdServerMod.execute_command then
         _G.CmdServerMod._in_action = true          -- 供 /probe 判断能否 RunUI
-        mark_save_ref()                            -- 真实上下文，固定存档引用
+        -- ★ force=true：真实 tick 上下文必须覆盖掉任何「调试器上下文」缓存下来的错误表
+        if mark_save_ref(true) then _G.CmdServerMod._save_ref_confirmed = true end
         local ok, result, secret = _G.CmdServerMod.execute_command(text, rpid)
         _G.CmdServerMod._in_action = false
         if ok then
@@ -1363,7 +1374,11 @@ _G.CmdServerMod.console_exec = function(text)
     if type(text) ~= "string" or text:sub(1, 1) ~= "/" then
         return false, "usage: console_exec('/命令 参数')"
     end
-    local ready = mark_save_ref()
+    -- ★ 判断依据要用「是否由真实 tick 确认过」，而不是「有没有缓存到表」：
+    --   调试器上下文也会缓存出一张表，用 type(_save_ref)=="table" 判会永远为真，
+    --   警告就永远不会触发（2026-12-12 发布前审查发现）。
+    local confirmed = _G.CmdServerMod._save_ref_confirmed == true
+    mark_save_ref()          -- 仅在还没缓存时初始化，不覆盖已确认的真实引用
     local ok0, err0 = pcall(function()
         ensure_init()
         ensure_console_session()
@@ -1374,7 +1389,7 @@ _G.CmdServerMod.console_exec = function(text)
     local pcall_ok, cmd_ok, result = pcall(_G.CmdServerMod.execute_command, text, CONSOLE_ID)
     if not pcall_ok then return false, "exec failed: " .. tostring(cmd_ok) end
     if not cmd_ok then return false, tostring(result) end
-    if not ready then
+    if not confirmed then
         return true, tostring(result) ..
             "\n\n⚠️ 警告：本次执行时**还没拿到过真实上下文的存档引用**" ..
             "（服务器从未 tick 过），读写可能落在错误的表上。" ..
@@ -1427,7 +1442,13 @@ end
 -- ★ 开发期硬编码的自动脚本。正式发布必须保持 nil。
 --
 -- ⚠️ 2026-10-07 本地专用服务器实测（/diag 输出 settings_cmdserver_keys=[]）：
---   **自定义的 GameSettings 键会被引擎丢弃**，Map.GetSettings() 只返回 26 个已知键。
+--   自定义 GameSettings 键的可见性**与游戏版本/平台有关**：
+--     实测 2026-12-13 · Linux/Wine · 游戏 1.0.18485：Map.GetSettings() 返回 27 键，
+--       自定义键 `CmdServerMod_setupkey` **可读**（值原样返回）→ GameSettings 注入有效。
+--     早期记录 2026-10-07 · Windows 云端 · 游戏 1.0.18210：只返回 26 个已知键，
+--       自定义键读不到（settings_cmdserver_keys=[]）。
+--   所以：**不要把 GameSettings 当成唯一途径**。代码在这里仍走 setting_str 读，
+--   读到就用；读不到就回退随机生成（见 ensure_init）。运维侧的可靠引导方式见 README。
 --   也就是说这类「运维从命令行注入配置」的通道在本引擎上**根本不存在**：
 --     - Game.GetCommandLineArguments()  是 UI 专属，Simulation 层抛错
 --     - -GameSettings 自定义键          被丢弃
@@ -1464,9 +1485,17 @@ local function run_autorun()
         one = one:gsub("^%s+", ""):gsub("%s+$", "")
         if one ~= "" then
             local expanded = one:gsub("%$SETUPKEY", (key:gsub("%%", "%%%%")))
-            local ok, result = false, "?"
-            pcall(function() ok, result = _G.CmdServerMod.execute_command(expanded, target) end)
-            local shown = tostring(result):gsub("\n", " / ")
+            -- ★ 必须接住第三个返回值 SECRET：否则 /register <key>、/setupkey show、
+            --   /account export 这类「结果含机密」的指令会被这里原样 srv_print 出去，
+            --   绕过全服的脱敏策略（2026-12-12 发布前审查发现）。
+            local ok, result, secret = false, "?", nil
+            pcall(function() ok, result, secret = _G.CmdServerMod.execute_command(expanded, target) end)
+            local shown
+            if secret == SECRET then
+                shown = "[已隐藏 —— 该指令结果含机密，不进入会广播的 print]"
+            else
+                shown = tostring(result):gsub("\n", " / ")
+            end
             srv_print("AUTORUN", string.format("P%s > %s\n    => %s", tostring(target),
                 sanitize_command(expanded), shown))
         end

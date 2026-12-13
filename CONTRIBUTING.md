@@ -1,6 +1,6 @@
 # Contributing to Command Console Mod
 
-⚠️ **Before contributing**, please read [ARCHITECTURE_WARNING.md](ARCHITECTURE_WARNING.md) to understand current limitations and architectural issues.
+⚠️ **Before contributing**, please read [DEVELOPMENT.md](DEVELOPMENT.md) to understand the current architecture and limitations.
 
 Thank you for your interest in contributing! This guide explains how to contribute code, report issues, and work with the project.
 
@@ -48,7 +48,7 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 3. **Read the docs**:
    - README.md (user perspective)
-   - [ARCHITECTURE_WARNING.md](ARCHITECTURE_WARNING.md) (architecture overview)
+   - [DEVELOPMENT.md](DEVELOPMENT.md) (architecture overview)
    - DEVELOPMENT.md (technical architecture)
    - EXTENSION_GUIDE.lua (code examples)
 
@@ -60,22 +60,22 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 - ⚠️ Current implementation uses **client-filtering** architecture
 - 🔴 **Do NOT implement** permission/admin features without fixing architecture first
-- 💡 See [ARCHITECTURE_WARNING.md](ARCHITECTURE_WARNING.md) and [ARCHITECTURE_PROBLEMS_ANALYSIS.md](ARCHITECTURE_PROBLEMS_ANALYSIS.md) for details
+- 💡 See [DEVELOPMENT.md](DEVELOPMENT.md) for details
 - 🚀 v1.1 will fix architecture issues - coordinate with maintainers before starting permission work
 
 ### Branch Strategy
 
 - **`main`**: Stable, released version (protected branch)
-- **`dev`**: Development branch for integration
-- **`feature/xxx`**: Feature branches (e.g., `feature/set-command`)
-- **`fix/xxx`**: Bug fix branches (e.g., `fix/chatting-lag`)
+- **`main`**: stable branch (do not push unreviewed work here)
+- **`beta`**: pre-release branch — reviewed builds land here first
+- feature/fix branches: branch off `beta`, merge back into `beta`
 
 ### Workflow Steps
 
-1. **Create feature branch from `dev`**:
+1. **Create a branch from `beta`**:
    ```bash
-   git checkout dev
-   git pull origin dev
+   git checkout beta
+   git pull origin beta
    git checkout -b feature/my-feature
    ```
 
@@ -105,7 +105,7 @@ Thank you for your interest in contributing! This guide explains how to contribu
    ```bash
    git push origin feature/my-feature
    ```
-   Then on GitHub: Create PR against `dev` branch
+   Then on GitHub: Create PR against the `beta` branch
 
 5. **Review and merge**:
    - Wait for code review
@@ -114,7 +114,7 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 6. **Release** (maintainers only):
    - Merge `dev` → `main`
-   - Tag version: `v1.0.2`
+   - Tag version: `v1.10.4`
    - Update `def.json` version_code
 
 ---
@@ -264,7 +264,7 @@ Before submitting a PR, test:
 
 ### Debug Logging
 
-Enable in `simulation/main.lua`:
+Enable in `data/main.lua`:
 ```lua
 local config = {
     command_prefix = "/",
@@ -274,9 +274,9 @@ local config = {
 
 Check game log for errors. Logs should show:
 - `[CmdServerMod]` - Module load
-- `[CHAT-LOG]` - Chat input
-- `[CMD-EXECUTED]` - Command run
-- `[CMD-UI]` - Result filtering
+- `[COMMAND]` - Chat input
+- `[RESULT]` - Command run
+- `[CmdServerMod-UI]` - Result filtering
 
 ### Performance Testing
 

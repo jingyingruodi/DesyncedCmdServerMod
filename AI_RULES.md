@@ -7,13 +7,16 @@
 - **唯一更新点**：
     - 所有的架构说明必须更新到 `DEVELOPMENT.md`。
     - 所有的用户说明必须更新到 `README.md`。
-    - 所有的版本变更必须记录在 `CHANGELOG.md`。
+    - 版本变更记录在**提交信息**里（本仓库没有独立的 CHANGELOG.md，不要新建）。
 - **清理逻辑**：如果发现过时的文档，应将其内容整合后在回复中建议用户手动物理删除，而不是继续在旧文档上堆砌内容。
 
 ## 2. 代码开发准则 💻
 - **环境意识**：必须区分 `Dedicated Server` (无 UI 环境) 和 `Client/Host` (有 UI 环境)。
-- **禁止暴力 Hook**：严禁直接覆盖全局 `Chat.Text` 等原始函数，应优先使用 `UI.Run` 拦截或逻辑层判断。
-- **日志规范**：所有日志必须带有 `[CmdServerMod]` 前缀。
+- **Hook 限制**：唯一允许的 hook 是 `UI.SendChatGlobal`（输入拦截的官方通道，见 `ui/main.lua:53`）；
+  除此之外不要覆盖任何引擎全局函数。
+- **日志规范**：用 `srv_print()` 输出，标签沿用现有约定：
+  `[SYSTEM]` `[COMMAND]` `[RESULT]` `[JOIN]` `[HEARTBEAT]` `[AUTORUN]` `[SECRET]`。
+  **机密绝不可走 `srv_print`**（它会广播给所有客户端）。
 - **版本一致性**：修改代码后，必须同步检查 `def.json` 中的 `version_name` 和代码内部的打印版本号是否一致。
 
 ## 3. 目录结构规范 📁
