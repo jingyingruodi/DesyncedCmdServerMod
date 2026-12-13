@@ -58,15 +58,14 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 ### Important Notes on Architecture
 
-- ⚠️ Current implementation uses **client-filtering** architecture
+- ℹ️ Current implementation is **server-authoritative**: the UI layer only forwards,
+  every permission/execution check happens on the server (`PlayerAction.CmdServerExec`).
 - 🔴 **Do NOT implement** permission/admin features without fixing architecture first
 - 💡 See [DEVELOPMENT.md](DEVELOPMENT.md) for details
-- 🚀 v1.1 will fix architecture issues - coordinate with maintainers before starting permission work
 
 ### Branch Strategy
 
-- **`main`**: Stable, released version (protected branch)
-- **`main`**: stable branch (do not push unreviewed work here)
+- **`main`**: Stable, released version (protected; do not push unreviewed work here)
 - **`beta`**: pre-release branch — reviewed builds land here first
 - feature/fix branches: branch off `beta`, merge back into `beta`
 
@@ -110,11 +109,11 @@ Thank you for your interest in contributing! This guide explains how to contribu
 5. **Review and merge**:
    - Wait for code review
    - Address feedback
-   - Merge to `dev`
+   - Merge to `beta`
 
 6. **Release** (maintainers only):
-   - Merge `dev` → `main`
-   - Tag version: `v1.10.4`
+   - Merge `beta` → `main` (only after a clean pre-release review)
+   - Tag version: `v1.10.5`
    - Update `def.json` version_code
 
 ---
@@ -151,8 +150,8 @@ end
 local command_count = 0
 local BUFFER_SIZE = 1024
 
-local function register_command(name, handler)
-    -- ...
+local function execute_command(text, p_id)
+    -- 指令是 execute_command 里的 if cmd == "..." 分支，没有 register_command
 end
 ```
 
@@ -165,15 +164,15 @@ end
 
 ```lua
 -- Good: explains the intent
--- Check if player is valid before executing command
-if not Game.IsLocalPlayer(player_id) then
-    return
+-- Only admins may change the game speed
+if not rank_at_least(p_id, "admin") then
+    return "Access denied. Admin+ only."
 end
 
 -- Bad: just repeats code
--- If player_id is not local, return
-if not Game.IsLocalPlayer(player_id) then
-    return
+-- Deny when not admin
+if not rank_at_least(p_id, "admin") then
+    return "Access denied. Admin+ only."
 end
 ```
 
@@ -264,19 +263,25 @@ Before submitting a PR, test:
 
 ### Debug Logging
 
-Enable in `data/main.lua`:
+There is **no `config` table** in this mod. Logging is controlled by the flags near the
+top of `data/main.lua`:
+
 ```lua
-local config = {
-    command_prefix = "/",
-    debug_log = true  -- Set to true
-}
+local LOG_COMMANDS = true   -- print every command line  ([COMMAND])
+local LOG_RESULTS  = true   -- print every command result ([RESULT])
+local LOG_CHAT     = true   -- print player chat
 ```
 
-Check game log for errors. Logs should show:
-- `[CmdServerMod]` - Module load
-- `[COMMAND]` - Chat input
-- `[RESULT]` - Command run
-- `[CmdServerMod-UI]` - Result filtering
+⚠️ All of these go through `print()`, which the engine mirrors to **every connected
+client's debug console**. Confidential output (setup key, `/account export`) never uses
+this path regardless of the flags.
+
+Check the server log for:
+- `[CmdServerMod]` - module load / boot
+- `[COMMAND]` - command input line
+- `[RESULT]`  - command result
+- `[SYSTEM]` `[JOIN]` `[HEARTBEAT]` `[AUTORUN]` `[SECRET]` - other event tags
+- `[CmdServerMod-UI]` - UI-layer forwarding
 
 ### Performance Testing
 
@@ -354,7 +359,7 @@ This project welcomes AI-assisted development (using GitHub Copilot, ChatGPT, Cl
 
 3. **Document assumptions**:
    ```lua
-   -- AI generated this; assumes Game.IsLocalPlayer exists (verified in Desynced API)
+   -- AI generated this; Game.IsLocalPlayer is a UI-only API and throws in the Simulation layer
    ```
 
 4. **Security review**:

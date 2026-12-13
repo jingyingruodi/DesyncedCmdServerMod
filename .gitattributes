@@ -1,0 +1,11 @@
+# deploy.sh 用 `git archive HEAD` 生成部署包 —— 下面这些文件不是模组内容，
+# 不应被同步到游戏 mods 目录（尤其 startServer.ps1 含个人信息）。
+README.md            export-ignore
+CONTRIBUTING.md      export-ignore
+DEVELOPMENT.md       export-ignore
+AI_RULES.md          export-ignore
+EXTENSION_GUIDE.lua  export-ignore
+startServer.ps1      export-ignore
+startServer.bat      export-ignore
+.github/             export-ignore
+LICENSE              export-ignore

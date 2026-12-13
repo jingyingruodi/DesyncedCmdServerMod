@@ -1,4 +1,4 @@
-# Desynced Command Console (v1.10.4)
+# Desynced Command Console (v1.10.5)
 
 [English](#english) | [中文](#中文)
 
@@ -145,7 +145,8 @@ If you do not want ordinary command input/output to be visible to players, set
 | `/admin add\|remove\|list` | 管理管理员 | 超管 |
 | `/account export\|import` | 跨存档迁移账号 | 超管 |
 | `/setupkey show\|regen` | 管理引导密钥 | 超管 |
-| `/playerinfo [id]` `/players` `/diag` | 诊断 | 超管 |
+| `/playerinfo [id]` `/players` `/diag` `/cmdline` | 诊断 | 超管 |
+| `/probe <tag>` | 发送 UI 层探针并汇总各客户端回执 | 超管 |
 
 权限等级：`guest < player < admin < superadmin`。
 

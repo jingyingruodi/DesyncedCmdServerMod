@@ -16,7 +16,7 @@
 
 local package = ...
 _G.CmdServerMod = _G.CmdServerMod or {}
-local version = "1.10.4"
+local version = "1.10.5"
 local tick_counter = 0
 
 ---------------------------------------------------------------------------
@@ -96,6 +96,11 @@ local _save_ref = nil
 local function get_ms()
     local save = _save_ref
     if type(save) ~= "table" then
+        -- ★★ 必须**直接调用** Map.GetSave()，不要包 pcall！
+        --   2026-12-18 实测：v1.10.4 按审查建议把它包成 pcall(Map.GetSave) 后，
+        --   服务端在客户端连入时立刻复现 EXIT_CODE=3 崩溃（日志停在
+        --   `Finished sending map state`）—— 与 v1.10.1 崩服时 mark_save_ref() 里的
+        --   pcall(Map.GetSave) 是同一个模式；v1.10.2 改成直接调用才活下来。
         save = Map.GetSave()
         if type(save) == "table" then _save_ref = save end
     end
@@ -136,10 +141,13 @@ local function save_ref_ready() return type(_save_ref) == "table" end
 --   因此：
 --     * 真实 tick 里调用时必须 force=true，**强制刷新**成真实上下文那张表；
 --     * 刷新成功后置 _save_ref_confirmed，console 侧据此判断能否安全写。
+-- ★★ 同样：**不要**包 pcall。2026-12-18 实测：console_exec → mark_save_ref() →
+--   pcall(Map.GetSave) 直接把服务端崩了（和 get_ms 那条是同一个陷阱）。
+--   直接调用即可；拿不到表时 type() 检查会兜住。
 local function mark_save_ref(force)
     if force or type(_save_ref) ~= "table" then
-        local ok, v = pcall(Map.GetSave)
-        if ok and type(v) == "table" then _save_ref = v end
+        local v = Map.GetSave()
+        if type(v) == "table" then _save_ref = v end
     end
     return save_ref_ready()
 end
@@ -412,11 +420,8 @@ local function collect_diag()
     end)
 
     -- 存档结构：只列键名与类型
-    local ok, save = pcall(function() return Map.GetSave() end)
-    if not ok then
-        lines[#lines + 1] = "GetSave=ERR:" .. tostring(save)
-        return lines
-    end
+    -- ★ 不要包 pcall(Map.GetSave)（2026-12-18 实测会崩服）；直接调，用 type 判空。
+    local save = Map.GetSave()
     if type(save) ~= "table" then
         lines[#lines + 1] = "GetSave=type(" .. type(save) .. ")"
         return lines
@@ -517,7 +522,6 @@ local function ensure_init()
                     srv_print("SYSTEM", "            b) 后台 console.sh --raw 'return CmdServerMod.console_get_setupkey()'")
                     srv_print("SYSTEM", "            c) 直接读存档的 setup_key 字段")
                 end
-                srv_print("SYSTEM", "Register immediately, or restart with a GameSettings setup key to avoid this.")
                 srv_print("SYSTEM", "========================================================")
             end
         else
@@ -1449,12 +1453,7 @@ end
 --       自定义键读不到（settings_cmdserver_keys=[]）。
 --   所以：**不要把 GameSettings 当成唯一途径**。代码在这里仍走 setting_str 读，
 --   读到就用；读不到就回退随机生成（见 ensure_init）。运维侧的可靠引导方式见 README。
---   也就是说这类「运维从命令行注入配置」的通道在本引擎上**根本不存在**：
---     - Game.GetCommandLineArguments()  是 UI 专属，Simulation 层抛错
---     - -GameSettings 自定义键          被丢弃
---     - -SetupKey=xx                    同上，无效
---   唯一真正可用的配置入口是**游戏内指令**（外加首次引导用的控制台打印密钥）。
---   所以本地联调改用这个常量，不再假装 GameSettings 能透传。
+--   本地联调时也可硬编码 DEV_AUTORUN（优先级低于 GameSettings）。
 local DEV_AUTORUN = nil
 
 local function run_autorun()
@@ -1506,12 +1505,24 @@ _G.CmdServerMod._run_autorun = run_autorun
 
 -- ★ 探针回执：客户端 UI 层收到探针后主动回报，汇总到服务端控制台。
 -- 客户端没有可读日志文件，所以让每个客户端自己报告「我收到了什么」。
+-- ★ 安全：这条日志走 srv_print → 会被广播给**所有客户端**。
+--   而 arg 的内容完全由客户端构造 —— 若原样拼接，任何玩家都能伪造探针回执，
+--   或用换行注入伪造日志行（2026-12-12 发布前审查 S4）。
+--   因此：① 身份一律用引擎给的 player_id，不采信 arg.me；② 所有字段清洗+限长。
+local function _probe_field(v, maxlen)
+    local t = tostring(v == nil and "" or v)
+    t = t:gsub("[\r\n\t]", " ")       -- 禁止换行注入
+    t = t:gsub("%c", "?")               -- 其它控制字符
+    if #t > (maxlen or 48) then t = t:sub(1, maxlen or 48) .. "…" end
+    return t
+end
+
 function PlayerAction.CmdServerProbeReport(player_id, faction, arg)
     if type(arg) ~= "table" then return end
     srv_print("PROBE-REPORT", string.format(
         "P%s 收到 channel=%s tag=%s (来源P%s)",
-        tostring(arg.me or player_id), tostring(arg.channel),
-        tostring(arg.tag), tostring(arg.sender)))
+        tostring(player_id), _probe_field(arg.channel, 32),
+        _probe_field(arg.tag, 48), _probe_field(arg.sender, 16)))
 end
 
 -- 注意：**不能**再注册一个同名的 FactionAction.CmdServerExec 做兼容。
@@ -1538,6 +1549,11 @@ local function on_tick_impl()
         ensure_init()
     end
 
+    -- ★★ 重要：**不要**在 tick 里调 mark_save_ref()（它会调 Map.GetSave()）。
+    --   2026-12-18 实测：只在 tick 里加「等一帧后再刷新一次」的调用，服务端就复现了
+    --   v1.10.2 的崩溃（客户端连入 → EXIT_CODE=3，日志停在 `Finished sending map state`），
+    --   即使有 tick_counter>0 的保护也一样。存档引用只由 ensure_init() 的 get_ms() 自然填充；
+    --   console 侧是否可信改用 _save_ref_confirmed（由 CmdServerExec 这条真实 action 路径置位）。
     tick_counter = tick_counter + 1
 
     -- 联调自动执行（需 GameSettings 显式给出 CmdServerMod_autorun）

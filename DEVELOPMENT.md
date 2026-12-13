@@ -1,4 +1,4 @@
-# Command Console - 开发者技术文档 (v1.10.4)
+# Command Console - 开发者技术文档 (v1.10.5)
 
 [English](#english) | [中文](#中文)
 
@@ -13,7 +13,7 @@
 - **关键技术**：
     - Hook `UI.SendChatGlobal` 拦截所有文本输入（`ui/main.lua:53-54`）。
     - 用 `Action.SendFromPlayer("CmdServerExec", { txt = …, is_command = true })`
-      把内容交给服务端（`ui/main.lua:61`）。
+      把内容交给服务端（`ui/main.lua` 的 `UI.SendChatGlobal` 钩子内）。
     - **失败关闭的脱敏**：只有显式列进 `SAFE_ARGS_COMMANDS` 的命令才原样记录参数，
       其余（含拼错的命令）一律隐藏参数 —— 拼错的很可能正是 `/register`。
 - ⚠️ **不要**在这里调 Simulation 专属 API，也不要假设引擎 API 一定存在（要 pcall / 判空）。
@@ -26,7 +26,7 @@
       `player_id` 由**引擎**提供，客户端无法冒充。
       ⚠️ **不能**再注册一个同名的 `FactionAction.CmdServerExec` 做兼容 ——
       旧实现就是从 `arg` 里读 id，等于让客户端自填身份（已在 v1.9.5 修掉）。
-    - **`MapMsg.OnTick` + 本地计数器**（`data/main.lua:1549`）：
+    - **`MapMsg.OnTick` + 本地计数器**（`data/main.lua` 的 `MapMsg.OnTick` 注册处）：
       每秒做一次在线状态扫描（`PRESENCE_CHECK_TICKS`），每 60 秒打印一次心跳
       （`HEARTBEAT_TICKS`）。用计数器而不是 `Map.Delay`，避免被序列化进存档。
     - **私密回执**：`Action.RunUI` → `Chat.Text`，只发给指令发起者本人。
@@ -54,7 +54,7 @@ end
 ```
 
 同时必须同步更新：
-- `/help` 的分级展示（`data/main.lua` 里的 `cmd_help`）
+- `/help` 的分级展示（`execute_command` 内联的 help 分支，不在独立函数里）
 - `SAFE_ARGS_COMMANDS` / `SECRET_ARG_COMMANDS` 脱敏分类（**两层都要改**：`ui/main.lua` 与 `data/main.lua`）
 - `README.md` 的指令表
 - 回归测试 `tools/lua_stub/run_tests.lua`
@@ -63,7 +63,7 @@ end
 
 - 任何密码 / 密钥 / 账户导出串**绝不能**出现在 `print()` 里（会被广播给所有客户端）。
 - 机密结果用 `return true, text, SECRET` 标记；调用方必须**接住第三个返回值**，
-  否则像 `run_autorun()` 那样会把机密原样打印出去（v1.10.4 修过这个 bug）。
+  否则像 `run_autorun()` 那样会把机密原样打印出去（v1.10.5 修过这个 bug）。
 - 脱敏必须是**失败关闭**：认不出来就隐藏，而不是放行。
 
 ### 3. 性能考量

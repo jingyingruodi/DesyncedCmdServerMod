@@ -1,85 +1,89 @@
 -- ============================================================================
--- Desynced Command Console - 扩展开发指南 (v1.10.4)
+-- Desynced Command Console - 扩展开发指南 (v1.10.5)
 -- ============================================================================
 
 --[[
-本文件说明如何为 v1.10.4+ 架构的命令台模组添加新功能。
+本文件说明如何为 v1.10.5+ 架构的命令台模组添加新功能。
 
-【核心规则】：
-1. 所有逻辑必须在 data/main.lua (Simulation 环境) 中注册。
-2. 严禁在命令处理函数中直接访问 UI 或 Chat 对象。
-3. 执行结果应通过 'return' 返回字符串，框架会自动通过私密通道发给玩家。
+【核心规则】
+1. 所有逻辑必须在 data/main.lua（Simulation 环境）里实现。
+2. UI 层（ui/main.lua）只做输入拦截 + 脱敏 + 转发，**不执行任何管理逻辑**。
+3. 两层运行在各自独立的 Lua VM 里 —— 不能直接读对方的全局变量。
+4. 机密（密码/密钥/账户导出）**绝不能**进 print()：Simulation 层的 print 会被引擎
+   镜像到所有客户端的调试控制台。
 
-注册函数定义：
-  register_command(name, description, handler)
-
-处理函数签名：
-  function(args, sender_id)
-    - args (table): 参数数组 (e.g. /msg hello -> args[1] = "hello")
-    - sender_id (integer): 发送者的 PlayerID
+【没有 register_command】
+本模组**不是**表驱动的。代码里没有 `commands` 表，也没有 `register_command()` 函数。
+新指令的做法是在 `execute_command()` 里加一个 `if cmd == "..."` 分支。
 ]]
 
 -- ============================================================================
--- 示例 1: 简单的信息查询 (无权限限制)
+-- 示例 1：无权限的信息查询
 -- ============================================================================
-
 --[[
-register_command("tick", "查询服务器当前 Tick", function(args, p_id)
-    local current_tick = Map.GetTick()
-    return "Current Server Tick: " .. current_tick
-end)
+-- 在 data/main.lua 的 execute_command 里加：
+if cmd == "tick" then
+    return "Current Server Tick: " .. tostring(Map.GetTick())
+end
 ]]
 
 -- ============================================================================
--- 示例 2: 处理参数与错误校验
+-- 示例 2：带参数与校验（并登记到脱敏白名单）
 -- ============================================================================
-
 --[[
-register_command("echo", "回显测试", function(args, p_id)
-    if #args == 0 then
-        return "Usage: /echo <message>"
-    end
-
-    local message = table.concat(args, " ")
+if cmd == "echo" then
+    if #parts < 2 then return "Usage: /echo <message>" end
+    local message = table.concat(parts, " ", 2)
     return "You said: " .. message
-end)
+end
+
+-- ⚠️ 同时要做三件事，否则会被审查打回：
+--   a) 若参数不敏感，把它加进 SAFE_ARGS_COMMANDS（ui/main.lua 与 data/main.lua 两层都要加）
+--      —— 不加的话参数会被隐藏（失败关闭），用户看不到自己的输入回显。
+--   b) 更新 cmd_help 里的分级展示（execute_command 内联的 help 分支）。
+--   c) 在 tools/lua_stub/run_tests.lua 里补断言。
 ]]
 
 -- ============================================================================
--- 示例 3: 操作游戏世界逻辑 (仅在服务端生效)
+-- 示例 3：需要管理员权限 + 修改游戏状态
 -- ============================================================================
-
 --[[
-register_command("setspeed", "修改游戏速度", function(args, p_id)
-    -- 以后可以在此处加入权限校验：if not IsAdmin(p_id) then return "Denied" end
-    
-    local speed = tonumber(args[1])
-    if not speed or speed < 0.1 or speed > 10 then
-        return "Invalid speed. Use 0.1 to 10.0"
-    end
-    
-    Map.SetGameSpeed(speed)
-    return "Game speed set to " .. speed
-end)
+if cmd == "setspeed" then
+    if not rank_at_least(p_id, "admin") then return "Access denied. Admin+ only." end
+    local speed = tonumber(parts[2])
+    if not speed then return "Usage: /setspeed <number>" end
+    local ok, err = pcall(function() Map.SetGameSpeed(speed) end)
+    if not ok then return "Failed: " .. tostring(err) end
+    return "Game speed set to " .. tostring(speed)
+end
 ]]
 
 -- ============================================================================
--- 最佳实践与注意事项
+-- 示例 4：返回机密结果（不进广播日志）
 -- ============================================================================
-
 --[[
-1. 私密性：
-   框架使用 Action.RunUI 确保 return 的结果只有指令发起者能看到。
+-- execute_command 的返回签名是 (ok, text, secret)。
+-- 只要第三位返回 SECRET，调用方（PlayerAction / console / autorun）就必须隐藏该文本。
+if cmd == "mysecret" then
+    return true, "机密内容……", SECRET
+end
 
-2. 服务端日志：
-   所有通过本框架执行的指令都会自动记录在 Dedicated Server 的控制台日志中。
-
-3. 性能：
-   由于命令运行在 Simulation 层，请避免在处理函数中执行耗时过长的循环。
-
-4. 跨包调用：
-   如果你需要调用本模组的执行引擎，请使用全局对象：
-   _G.CmdServerMod.execute_command(text, player_id)
+-- ⚠️ 调用方铁律：必须接住第三个返回值！
+--    local ok, result, secret = _G.CmdServerMod.execute_command(text, p_id)
+--    if secret == SECRET then 只打「已隐藏」 else 才允许 print(result) end
 ]]
 
-print("[CmdServerMod] Extension Guide Updated to v1.10.4 Standard.")
+-- ============================================================================
+-- 最佳实践
+-- ============================================================================
+--[[
+1. 私密回复：用 Action.RunUI + Chat.Text，只发给指令发起者。
+2. 广播日志：srv_print() = print()，会同步给所有客户端 —— 只放非机密内容。
+3. 引擎调用一律 pcall 保护；OnTick 整体已包在 pcall 里，但子调用也要自己兜。
+4. 不要 pairs() 遍历引擎 userdata，也不要用 pcall(pairs(...)) 这种反模式。
+5. 不要注册 package:init()：模组在这里抛错会导致存档加载失败、服务器退出。
+6. 存档只通过 Map.GetSave() 返回的表读写；注意 lrdb 调试器上下文可能返回另一张表。
+7. 跨包调用本模组：_G.CmdServerMod.execute_command(text, player_id)
+]]
+
+print("[CmdServerMod] Extension Guide updated to v1.10.5 standard.")
