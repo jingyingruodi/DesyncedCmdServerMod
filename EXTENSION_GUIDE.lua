@@ -1,9 +1,9 @@
 -- ============================================================================
--- Desynced Command Console - 扩展开发指南 (v1.10.6)
+-- Desynced Command Console - 扩展开发指南 (v1.10.7)
 -- ============================================================================
 
 --[[
-本文件说明如何为 v1.10.6+ 架构的命令台模组添加新功能。
+本文件说明如何为 v1.10.7+ 架构的命令台模组添加新功能。
 
 【核心规则】
 1. 所有逻辑必须在 data/main.lua（Simulation 环境）里实现。
@@ -79,11 +79,13 @@ end
 --[[
 1. 私密回复：用 Action.RunUI + Chat.Text，只发给指令发起者。
 2. 广播日志：srv_print() = print()，会同步给所有客户端 —— 只放非机密内容。
-3. 引擎调用一律 pcall 保护；OnTick 整体已包在 pcall 里，但子调用也要自己兜。
+3. 引擎调用尽量 pcall 保护；OnTick 整体已包在 pcall 里，但子调用也要自己兜。
+   ⚠️ 例外：**不要 `pcall(Map.GetSave)`**（直接以 Map.GetSave 为 pcall 目标会崩服）；
+   包在 Lua 函数里是安全的（见 DEVELOPMENT.md §5）。
 4. 不要 pairs() 遍历引擎 userdata，也不要用 pcall(pairs(...)) 这种反模式。
 5. 不要注册 package:init()：模组在这里抛错会导致存档加载失败、服务器退出。
 6. 存档只通过 Map.GetSave() 返回的表读写；注意 lrdb 调试器上下文可能返回另一张表。
 7. 跨包调用本模组：_G.CmdServerMod.execute_command(text, player_id)
 ]]
 
-print("[CmdServerMod] Extension Guide updated to v1.10.6 standard.")
+print("[CmdServerMod] Extension Guide updated to v1.10.7 standard.")

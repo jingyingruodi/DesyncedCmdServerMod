@@ -1,4 +1,4 @@
-# Desynced Command Console (v1.10.6)
+# Desynced Command Console (v1.10.7)
 
 [English](#english) | [中文](#中文)
 
@@ -19,8 +19,10 @@ password-protected rank system with admin commands.
 - **Authority first** — every command is validated on the server. The command
   channel uses `Action.SendFromPlayer` → `PlayerAction`, so the player id comes
   from the engine and **cannot be spoofed by the client**.
-- **Private feedback** — results are delivered only to the player who ran the
-  command, via `Action.RunUI` + `Chat.Text`.
+- **Private chat reply** — the chat reply is delivered only to the player who ran
+  the command, via `Action.RunUI` + `Chat.Text`. Ordinary command input/output also
+  goes to `print()` (visible to clients unless `LOG_COMMANDS`/`LOG_RESULTS` are false);
+  genuinely confidential output never does.
 - **Confidentiality** — `/account export` and `/setupkey show` never go through
   `print` (which is mirrored to every client's debug log).
 - **Pause-safe** — initialisation is idempotent and also runs on the command
@@ -123,7 +125,9 @@ If you do not want ordinary command input/output to be visible to players, set
 - **账号系统**：`/register` + `/login`，密码哈希存储；未登录玩家仍可游玩，权限最低。
 - **权威执行**：指令全部在服务端校验。指令通道用 `Action.SendFromPlayer` →
   `PlayerAction`，**player id 由引擎提供，客户端无法冒充**。
-- **私密反馈**：结果只通过 `Action.RunUI` + `Chat.Text` 送回指令发起者本人。
+- **私密聊天回复**：聊天回复只通过 `Action.RunUI` + `Chat.Text` 送回指令发起者本人；
+  普通指令的输入/输出同时会进 `print()`（除非关掉 `LOG_COMMANDS`/`LOG_RESULTS`），
+  真正的机密内容则永远不进。
 - **机密不外泄**：`/account export` 与 `/setupkey show` 绝不走 `print`
   （`print` 会同步到所有客户端调试日志）。
 - **暂停兼容**：初始化是幂等的，并且在指令入口也会兜底调用，

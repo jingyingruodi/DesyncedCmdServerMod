@@ -1,4 +1,4 @@
--- Desynced Command Console - Core Logic (v1.10.6)
+-- Desynced Command Console - Core Logic (v1.10.7)
 -- 职责：外置存储 + 随机密钥 + 自动登出 + 权限系统 + 密码脱敏 + 暂停兼容
 --
 -- v1.9.0 变更（每条都有代码级或游戏源码级证据，详见 notes/接手现状与发现.md）：
@@ -16,7 +16,7 @@
 
 local package = ...
 _G.CmdServerMod = _G.CmdServerMod or {}
-local version = "1.10.6"
+local version = "1.10.7"
 local tick_counter = 0
 
 ---------------------------------------------------------------------------
@@ -422,7 +422,10 @@ local function collect_diag()
 
     -- 存档结构：只列键名与类型
     -- ★ 不要包 pcall(Map.GetSave)（2026-12-18 实测会崩服）；直接调，用 type 判空。
-    local save = Map.GetSave()
+    -- ★ 优先用 _save_ref：在 console（调试器）上下文里 Map.GetSave() 可能是另一张表，
+    --   而 _save_ref 一旦被确认为真实表就是模组真正用的那张（2026-12-18 第四轮复审 N3）。
+    local save = _save_ref
+    if type(save) ~= "table" then save = Map.GetSave() end
     if type(save) ~= "table" then
         lines[#lines + 1] = "GetSave=type(" .. type(save) .. ")"
         return lines
@@ -1390,13 +1393,21 @@ end
 --   否则 ensure_init 会把 _init_done 置真、把 key 写进错误的表，
 --   真实存档可能永远拿不到 setup key。
 --   确认标记 _save_ref_confirmed 由 CmdServerExec（真实玩家 action 路径）置位。
+--   「已确认」的两条途径：
+--     * `_init_done`        —— 真实 tick 里 ensure_init() 成功（已用真实表写好 key）
+--     * `_save_ref_confirmed` —— 玩家 action 路径 mark_save_ref(true) 成功
+--   两者都证明 _save_ref 是**真实上下文**那张表；console 入口在闸门之前进不到
+--   ensure_init，所以仍能堵住「先于真实 tick」的污染。
+--   另外必须确认 `_save_ref` 真的是表（mod chunk 重载会把它清成 nil，而 _G 上的
+--   标记可能还在）—— 否则 mark_save_ref() 会把调试器表缓存进来。
 local function console_guard()
-    if _G.CmdServerMod._save_ref_confirmed ~= true then
+    if (_G.CmdServerMod._save_ref_confirmed ~= true
+        and _G.CmdServerMod._init_done ~= true) or type(_save_ref) ~= "table" then
         return false,
-            "后台控制台暂不可用：尚未确认处于**真实上下文**。\n" ..
+            "后台控制台暂不可用：尚未处于**已确认的真实上下文**。\n" ..
             "lrdb 调试器上下文的 Map.GetSave() 可能是另一张表，此时执行会写错表、\n" ..
             "还可能让真实存档拿不到 setup key。\n" ..
-            "请等有玩家连入并执行过任意指令（会置位确认）后再使用；\n" ..
+            "请等服务器跑过真实 tick（有人连入后会自动 tick）或玩家执行过任意指令后再用；\n" ..
             "首次引导密钥请用 GameSettings 'CmdServerMod_setupkey'。"
     end
     return true
