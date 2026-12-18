@@ -1,4 +1,4 @@
--- Desynced Command Console - Core Logic (v1.10.7)
+-- Desynced Command Console - Core Logic (v1.10.8)
 -- 职责：外置存储 + 随机密钥 + 自动登出 + 权限系统 + 密码脱敏 + 暂停兼容
 --
 -- v1.9.0 变更（每条都有代码级或游戏源码级证据，详见 notes/接手现状与发现.md）：
@@ -16,7 +16,7 @@
 
 local package = ...
 _G.CmdServerMod = _G.CmdServerMod or {}
-local version = "1.10.7"
+local version = "1.10.8"
 local tick_counter = 0
 
 ---------------------------------------------------------------------------
@@ -267,7 +267,11 @@ local LOG_RESULTS  = true   -- 播报指令结果（SECRET 类永远不走这里
 --
 -- ⚠️ 安全：调试器可以执行任意 Lua，等于把服务器完全交出去。
 --    只在确实需要时打开，并且**绝不要**把 21110 暴露到本机之外。
-local ENABLE_LUA_DEBUGGER = false  -- 需要后台控制台时改 true（并要求启动参数带 -moddev）
+-- ★ 2026-12-19：默认打开（配合 console bridge 方案 B）。
+--   引擎的 lrdb 调试口**还要求启动参数带 -moddev**；普通客户端/玩家不传 -moddev，
+--   所以只有运维显式加 -moddev 的服务器才会真正监听 127.0.0.1:21110（只绑本机）。
+--   不需要后台控制台的服务器，可以不传 -moddev（端口就不会开）。
+local ENABLE_LUA_DEBUGGER = true
 
 -- 必须在**文件加载时**就调用：ensure_init 依赖 OnTick，而无人连接时 OnTick 不触发，
 -- 那样调试器永远不会被打开（实测：放在 ensure_init 里完全不生效）。

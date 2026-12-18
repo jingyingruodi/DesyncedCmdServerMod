@@ -1,9 +1,9 @@
 -- ============================================================================
--- Desynced Command Console - 扩展开发指南 (v1.10.7)
+-- Desynced Command Console - 扩展开发指南 (v1.10.8)
 -- ============================================================================
 
 --[[
-本文件说明如何为 v1.10.7+ 架构的命令台模组添加新功能。
+本文件说明如何为 v1.10.8+ 架构的命令台模组添加新功能。
 
 【核心规则】
 1. 所有逻辑必须在 data/main.lua（Simulation 环境）里实现。
@@ -88,4 +88,4 @@ end
 7. 跨包调用本模组：_G.CmdServerMod.execute_command(text, player_id)
 ]]
 
-print("[CmdServerMod] Extension Guide updated to v1.10.7 standard.")
+print("[CmdServerMod] Extension Guide updated to v1.10.8 standard.")

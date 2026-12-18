@@ -112,7 +112,7 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 6. **Release** (maintainers only):
    - Merge `beta` → `main` (only after a clean pre-release review)
-   - Tag version: `v1.10.7`
+   - Tag version: `v1.10.8`
    - Update `def.json` version_code
 
 ---

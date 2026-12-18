@@ -1,4 +1,4 @@
-# Command Console - 开发者技术文档 (v1.10.7)
+# Command Console - 开发者技术文档 (v1.10.8)
 
 [English](#english) | [中文](#中文)
 
