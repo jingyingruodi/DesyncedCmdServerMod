@@ -1,4 +1,4 @@
-# Command Console - 开发者技术文档 (v1.10.5)
+# Command Console - 开发者技术文档 (v1.10.6)
 
 [English](#english) | [中文](#中文)
 
@@ -22,7 +22,7 @@
 
 - **职责**：指令解析、权限校验、服务端播报、心跳维护、数据持久化、机密脱敏。
 - **关键技术**：
-    - **指令通道 `PlayerAction.CmdServerExec`**（`data/main.lua:1282`）：
+    - **指令通道 `PlayerAction.CmdServerExec`**（`data/main.lua:1286`）：
       `player_id` 由**引擎**提供，客户端无法冒充。
       ⚠️ **不能**再注册一个同名的 `FactionAction.CmdServerExec` 做兼容 ——
       旧实现就是从 `arg` 里读 id，等于让客户端自填身份（已在 v1.9.5 修掉）。
@@ -63,7 +63,7 @@ end
 
 - 任何密码 / 密钥 / 账户导出串**绝不能**出现在 `print()` 里（会被广播给所有客户端）。
 - 机密结果用 `return true, text, SECRET` 标记；调用方必须**接住第三个返回值**，
-  否则像 `run_autorun()` 那样会把机密原样打印出去（v1.10.5 修过这个 bug）。
+  否则像 `run_autorun()` 那样会把机密原样打印出去（v1.10.4 修过这个 bug）。
 - 脱敏必须是**失败关闭**：认不出来就隐藏，而不是放行。
 
 ### 3. 性能考量
@@ -77,11 +77,23 @@ end
 - 模组**故意不注册** `package:init()`；需要初始化就放在 `ensure_init()` 里做成幂等的，
   并在 OnTick 与指令入口都兜底调用。
 
-### 5. 存档与调试器上下文
+### 5. 存档与调试器上下文 ⚠️ 这条最容易写错
 
-`Map.GetSave()` 在 **lrdb 调试器上下文**里可能返回**另一张表**。
-所以真实 tick 里必须用 `mark_save_ref(true)` **强制刷新**；
-console 侧只在 `_save_ref_confirmed` 为真时才认为写入可靠（否则会给出警告）。
+`Map.GetSave()` 在 **lrdb 调试器上下文**里可能返回**另一张表**（`/diag` 实测证实）。
+
+**铁律**：
+
+1. **`pcall(Map.GetSave)` 会触发引擎级 ACCESS_VIOLATION 直接崩服** ——
+   任何位置都不要把它包进 pcall（`pcall(function() ... Map.GetSave() ... end)` 也不行）。
+   直接调用 `Map.GetSave()` 即可。`tools/check.sh` 有静态检查守这条。
+2. **不要在 `on_tick_impl` 里调 `mark_save_ref()` / `Map.GetSave()`** ——
+   v1.10.2 的「客户端一连入就崩」根因就是首次 tick 第一句调 `Map.GetSave()`。
+   存档引用由 `ensure_init()` 里的 `get_ms()` 自然填充。
+3. 调试器上下文先跑（`console_exec`）会缓存错的表并让 `_init_done=true`，
+   所以 `console_exec` / `console_set_setupkey` / `console_get_setupkey`
+   **在 `_save_ref_confirmed` 为真之前一律拒绝执行**；
+   该标记只由 `CmdServerExec`（真实玩家 action 路径）置位。
+4. 首次引导密钥用 **GameSettings**（`CmdServerMod_setupkey`）—— 不依赖 console。
 
 ---
 

@@ -1,4 +1,4 @@
--- Desynced Command Console - Core Logic (v1.10.4)
+-- Desynced Command Console - Core Logic (v1.10.6)
 -- 职责：外置存储 + 随机密钥 + 自动登出 + 权限系统 + 密码脱敏 + 暂停兼容
 --
 -- v1.9.0 变更（每条都有代码级或游戏源码级证据，详见 notes/接手现状与发现.md）：
@@ -16,7 +16,7 @@
 
 local package = ...
 _G.CmdServerMod = _G.CmdServerMod or {}
-local version = "1.10.5"
+local version = "1.10.6"
 local tick_counter = 0
 
 ---------------------------------------------------------------------------
@@ -139,8 +139,9 @@ local function save_ref_ready() return type(_save_ref) == "table" end
 --   注意：从 lrdb 调试器上下文调用 Map.GetSave() 可能拿到**另一张表**，
 --   若把它缓存下来，之后所有读写都会落到错误的表上（2026-12-12 发布前审查发现）。
 --   因此：
---     * 真实 tick 里调用时必须 force=true，**强制刷新**成真实上下文那张表；
---     * 刷新成功后置 _save_ref_confirmed，console 侧据此判断能否安全写。
+--     * **不要**在 tick 里调用它（v1.10.2 崩服根因）；
+--     * 真实的「确认」由 CmdServerExec（玩家 action 路径）置位 _save_ref_confirmed，
+--       console 侧在未确认时一律拒绝执行。
 -- ★★ 同样：**不要**包 pcall。2026-12-18 实测：console_exec → mark_save_ref() →
 --   pcall(Map.GetSave) 直接把服务端崩了（和 get_ms 那条是同一个陷阱）。
 --   直接调用即可；拿不到表时 type() 检查会兜住。
@@ -1308,10 +1309,18 @@ function PlayerAction.CmdServerExec(player_id, faction, arg)
 
     if arg.is_command and _G.CmdServerMod.execute_command then
         _G.CmdServerMod._in_action = true          -- 供 /probe 判断能否 RunUI
-        -- ★ force=true：真实 tick 上下文必须覆盖掉任何「调试器上下文」缓存下来的错误表
-        if mark_save_ref(true) then _G.CmdServerMod._save_ref_confirmed = true end
-        local ok, result, secret = _G.CmdServerMod.execute_command(text, rpid)
+        -- ★ 真实 action 上下文：强制刷新存档引用，覆盖掉任何「调试器上下文」缓存下来的错误表。
+        --   ⚠️ 必须 pcall 包**整个函数调用**（不是 pcall(Map.GetSave) —— 那会崩服，
+        --   2026-12-18 实测）。这样 Map.GetSave 抛普通 Lua 错误也不会逃逸。
+        local m_ok, m_res = pcall(mark_save_ref, true)
+        if m_ok and m_res then _G.CmdServerMod._save_ref_confirmed = true end
+        -- ★ 同理：execute_command 也包一层 pcall，保证 _in_action 一定会被复位。
+        local p_ok, ok, result, secret = pcall(_G.CmdServerMod.execute_command, text, rpid)
         _G.CmdServerMod._in_action = false
+        if not p_ok then
+            srv_print("SYSTEM", "指令执行内部异常: " .. tostring(ok))
+            return
+        end
         if ok then
             -- 通知需要重新登录的玩家
             local sess = _G.CmdServerMod._sessions[rpid]
@@ -1374,14 +1383,31 @@ end
 
 -- 执行一条后台指令，**把结果返回给调用者**（而不是打印 —— 打印会广播给客户端）。
 -- 返回值：ok(boolean), 结果文本(string)
+-- ★ 控制台安全闸（2026-12-18 第三轮复审 B4）
+--   lrdb 调试器上下文里的 Map.GetSave() 可能是**另一张表**（/diag 实测证实：
+--   ensure_init 已往 get_ms() 缓存表写 setup_key，但 /diag 直接读 Map.GetSave() 看到空表）。
+--   所以在拿到「真实上下文确认」之前，**拒绝**执行 console 指令，而不是执行后再警告 ——
+--   否则 ensure_init 会把 _init_done 置真、把 key 写进错误的表，
+--   真实存档可能永远拿不到 setup key。
+--   确认标记 _save_ref_confirmed 由 CmdServerExec（真实玩家 action 路径）置位。
+local function console_guard()
+    if _G.CmdServerMod._save_ref_confirmed ~= true then
+        return false,
+            "后台控制台暂不可用：尚未确认处于**真实上下文**。\n" ..
+            "lrdb 调试器上下文的 Map.GetSave() 可能是另一张表，此时执行会写错表、\n" ..
+            "还可能让真实存档拿不到 setup key。\n" ..
+            "请等有玩家连入并执行过任意指令（会置位确认）后再使用；\n" ..
+            "首次引导密钥请用 GameSettings 'CmdServerMod_setupkey'。"
+    end
+    return true
+end
+
 _G.CmdServerMod.console_exec = function(text)
     if type(text) ~= "string" or text:sub(1, 1) ~= "/" then
         return false, "usage: console_exec('/命令 参数')"
     end
-    -- ★ 判断依据要用「是否由真实 tick 确认过」，而不是「有没有缓存到表」：
-    --   调试器上下文也会缓存出一张表，用 type(_save_ref)=="table" 判会永远为真，
-    --   警告就永远不会触发（2026-12-12 发布前审查发现）。
-    local confirmed = _G.CmdServerMod._save_ref_confirmed == true
+    local gok, gerr = console_guard()
+    if not gok then return false, gerr end
     mark_save_ref()          -- 仅在还没缓存时初始化，不覆盖已确认的真实引用
     local ok0, err0 = pcall(function()
         ensure_init()
@@ -1393,12 +1419,6 @@ _G.CmdServerMod.console_exec = function(text)
     local pcall_ok, cmd_ok, result = pcall(_G.CmdServerMod.execute_command, text, CONSOLE_ID)
     if not pcall_ok then return false, "exec failed: " .. tostring(cmd_ok) end
     if not cmd_ok then return false, tostring(result) end
-    if not confirmed then
-        return true, tostring(result) ..
-            "\n\n⚠️ 警告：本次执行时**还没拿到过真实上下文的存档引用**" ..
-            "（服务器从未 tick 过），读写可能落在错误的表上。" ..
-            "请等有玩家连入（或先跑过一帧）再用后台控制台。"
-    end
     return true, tostring(result)
 end
 
@@ -1409,6 +1429,8 @@ _G.CmdServerMod.console_set_setupkey = function(key)
     if type(key) ~= "string" or #key < 4 then
         return false, "密钥太短（至少 4 个字符）"
     end
+    local gok, gerr = console_guard()
+    if not gok then return false, gerr end
     -- ★ 先立标记再 ensure_init：ensure_init 在首次初始化时会打印自动生成的密钥，
     --   而运维既然从后台指定了密钥，就绝不该再打印任何东西。
     _G.CmdServerMod._setupkey_from_console = true
@@ -1425,6 +1447,8 @@ end
 
 -- 当前 setup key（供运维从调试器私密读取；不会打印）
 _G.CmdServerMod.console_get_setupkey = function()
+    local gok, gerr = console_guard()
+    if not gok then return nil, gerr end
     local ok, v = pcall(function() ensure_init(); return get_ms().setup_key end)
     if not ok then return nil end
     return v

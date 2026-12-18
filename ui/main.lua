@@ -1,4 +1,4 @@
--- Desynced Command Console - UI Layer (v1.10.4)
+-- Desynced Command Console - UI Layer (v1.10.6)
 -- 职责：把本地玩家的聊天/指令转成「玩家动作」发给服务端；服务端不信任本层传的任何身份信息
 --
 -- v1.9.0 变更：
@@ -9,7 +9,7 @@
 
 if not UI or not UI.Run then return end
 
-local version = "1.10.5"
+local version = "1.10.6"
 print("[CmdServerMod-UI] v" .. version .. " link deployed.")
 
 ---------------------------------------------------------------------------

@@ -1,9 +1,9 @@
 -- ============================================================================
--- Desynced Command Console - 扩展开发指南 (v1.10.5)
+-- Desynced Command Console - 扩展开发指南 (v1.10.6)
 -- ============================================================================
 
 --[[
-本文件说明如何为 v1.10.5+ 架构的命令台模组添加新功能。
+本文件说明如何为 v1.10.6+ 架构的命令台模组添加新功能。
 
 【核心规则】
 1. 所有逻辑必须在 data/main.lua（Simulation 环境）里实现。
@@ -40,7 +40,7 @@ end
 -- ⚠️ 同时要做三件事，否则会被审查打回：
 --   a) 若参数不敏感，把它加进 SAFE_ARGS_COMMANDS（ui/main.lua 与 data/main.lua 两层都要加）
 --      —— 不加的话参数会被隐藏（失败关闭），用户看不到自己的输入回显。
---   b) 更新 cmd_help 里的分级展示（execute_command 内联的 help 分支）。
+--   b) 更新 `execute_command` 内联的 help 分支（没有独立的 cmd_help 函数）。
 --   c) 在 tools/lua_stub/run_tests.lua 里补断言。
 ]]
 
@@ -86,4 +86,4 @@ end
 7. 跨包调用本模组：_G.CmdServerMod.execute_command(text, player_id)
 ]]
 
-print("[CmdServerMod] Extension Guide updated to v1.10.5 standard.")
+print("[CmdServerMod] Extension Guide updated to v1.10.6 standard.")

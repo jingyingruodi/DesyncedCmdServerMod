@@ -1,4 +1,4 @@
-# Desynced Command Console (v1.10.5)
+# Desynced Command Console (v1.10.6)
 
 [English](#english) | [中文](#中文)
 

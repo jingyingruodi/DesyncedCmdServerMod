@@ -49,7 +49,6 @@ Thank you for your interest in contributing! This guide explains how to contribu
 3. **Read the docs**:
    - README.md (user perspective)
    - [DEVELOPMENT.md](DEVELOPMENT.md) (architecture overview)
-   - DEVELOPMENT.md (technical architecture)
    - EXTENSION_GUIDE.lua (code examples)
 
 ---
@@ -113,7 +112,7 @@ Thank you for your interest in contributing! This guide explains how to contribu
 
 6. **Release** (maintainers only):
    - Merge `beta` → `main` (only after a clean pre-release review)
-   - Tag version: `v1.10.5`
+   - Tag version: `v1.10.6`
    - Update `def.json` version_code
 
 ---
@@ -198,7 +197,7 @@ end
 -- Section header
 -- ============================================================================
 
-local config = { ... }
+-- 没有全局 config 表；常量直接写在文件顶部
 local state = { ... }
 
 -- Helper functions
@@ -327,7 +326,7 @@ Closes #123
 
 **Code Review Checklist**:
 - [ ] Code follows style guide
-- [ ] No hardcoded values (use config)
+- [ ] No hardcoded values (put constants at the top of the file — there is no `config` table)
 - [ ] Error handling included
 - [ ] Comments explain complex logic
 - [ ] No commented-out code left
